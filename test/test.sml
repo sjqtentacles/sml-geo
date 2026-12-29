@@ -270,6 +270,14 @@ struct
                    (case GeoJson.bboxOpt (GeometryCollection [MultiPoint [], Point [1.0, 2.0, 9.0]]) of
                         SOME b => boxEq (b, (1.0, 2.0, 1.0, 2.0))
                       | NONE => false)
+      (* Poly/ML 5.9.2 reads these decimals as half their value. *)
+      fun idOf r =
+        case GeoJson.fromJson (JObj [("type", JStr "Feature"), ("id", JReal r),
+                                     ("geometry", JNull), ("properties", JNull)]) of
+            Ok (Feat (Feature {id = SOME s, ...})) => s
+          | _ => "no id"
+      val () = checkString "id 2^63" ("9223372036854775808", idOf (Math.pow (2.0, 63.0)))
+      val () = checkString "id -2^63" ("-9223372036854775808", idOf (~ (Math.pow (2.0, 63.0))))
     in
       ()
     end
