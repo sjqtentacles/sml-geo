@@ -26,6 +26,8 @@ turn vendors `sml-parsec`) for the JSON value tree and parser.
 - **Bounding box** -- `GeoJsonBbox.bbox : geometry -> real * real * real * real`
   computes `(minLon, minLat, maxLon, maxLat)`, the four-number form of
   RFC 7946 section 5. `GeometryCollection` boxes are the union of members.
+  It raises `Fail` when the geometry has no positions; `GeoJson.bboxOpt`
+  returns `NONE` instead.
 
 ## Status
 
@@ -83,6 +85,7 @@ val box = GeoJsonBbox.bbox (GeoJson.LineString [[0.0,0.0],[10.0,5.0],[3.0,8.0]])
 | `GeoJsonParser.fromJson : Json.json -> t result` | Parse a JSON value as GeoJSON. |
 | `GeoJsonSerializer.toJson : t -> Json.json` | Serialize GeoJSON to a JSON value. |
 | `GeoJsonBbox.bbox : geometry -> real * real * real * real` | Bounding box of a geometry. |
+| `GeoJson.bboxOpt : geometry -> (real * real * real * real) option` | Same, `NONE` for a geometry without positions. |
 
 ## Example
 
@@ -98,7 +101,7 @@ serialized point       = {"type":"Point","coordinates":[-1.2241940000000000e2,3.
 round-trip point       = lon ~122.4194, lat 37.7749
 triangle bbox           = [0.0000, 0.0000, 4.0000, 4.0000]
 collection bbox         = [~122.4194, 0.0000, 4.0000, 37.7749]
-serialized feature      = {"id":"city-1","type":"Feature","geometry":{"type":"Point","coordinates":[-1.2241940000000000e2,3.7774900000000002e1]},"properties":{"name":"San Francisco"}}
+serialized feature      = {"type":"Feature","geometry":{"type":"Point","coordinates":[-1.2241940000000000e2,3.7774900000000002e1]},"properties":{"name":"San Francisco"},"id":"city-1"}
 round-trip feature id   = city-1
 bad point               = Err "position must be an array"
 ```

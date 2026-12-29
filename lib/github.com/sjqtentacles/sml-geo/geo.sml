@@ -152,6 +152,10 @@ struct
                | _ => raise Fail "geometry missing type")
         | _ => raise Fail "geometry must be an object"
 
+  (* Numeric ids are kept as text. SML prints a minus sign as `~`; write the
+     JSON `-` instead, so that -7 becomes "-7" and not "~7". *)
+  and jsonMinus s = String.map (fn #"~" => #"-" | c => c) s
+
   (* Parse a feature. *)
   and parseFeature v =
       case v of
@@ -176,8 +180,8 @@ struct
                     (* `n` is now `IntInf.int` (arbitrary precision); stringify
                        with `IntInf.toString` so large integer ids never
                        overflow -- `Int.toString` would truncate/raise. *)
-                    | SOME (JInt n) => SOME (IntInf.toString n)
-                    | SOME (JReal r) => SOME (fmtRealDet r)
+                    | SOME (JInt n) => SOME (jsonMinus (IntInf.toString n))
+                    | SOME (JReal r) => SOME (jsonMinus (fmtRealDet r))
                     | SOME _ => raise Fail "feature id must be string or number"
                     | NONE => NONE
             in
@@ -251,15 +255,14 @@ struct
 
   fun featureToJson (Feature {geometry, properties, id}) =
       let
-        val base = [("type", JStr "Feature"),
-                    ("geometry", geometryOptToJson geometry),
-                    ("properties", properties)]
-        val withId =
+        val idMember =
             case id of
-                SOME s => ("id", JStr s) :: base
-              | NONE => base
+                SOME s => [("id", JStr s)]
+              | NONE => []
       in
-        JObj withId
+        JObj ([("type", JStr "Feature"),
+               ("geometry", geometryOptToJson geometry),
+               ("properties", properties)] @ idMember)
       end
 
   fun toJson t =
@@ -287,21 +290,28 @@ struct
         | GeometryCollection gs =>
             List.concat (List.map positions gs)
 
-  fun bbox g =
+  (* A geometry with no positions, or a position too short to have a lon and a lat, has no
+     answer: `Err` says which. *)
+  fun box g =
       let
+        fun grow (lon :: lat :: _, (minLon, minLat, maxLon, maxLat)) =
+              (Real.min (lon, minLon), Real.min (lat, minLat),
+               Real.max (lon, maxLon), Real.max (lat, maxLat))
+          | grow (_, b) = b
+        fun short (_ :: _ :: _) = false
+          | short _ = true
         val ps = positions g
-        fun coord (p, i) = List.nth (p, i)
-        val lons = List.map (fn p => coord (p, 0)) ps
-        val lats = List.map (fn p => coord (p, 1)) ps
-        fun mins (x :: xs) = List.foldl Real.min x xs
-          | mins [] = raise Fail "bbox: empty geometry"
-        fun maxs (x :: xs) = List.foldl Real.max x xs
-          | maxs [] = raise Fail "bbox: empty geometry"
-        val minLon = mins lons
-        val maxLon = maxs lons
-        val minLat = mins lats
-        val maxLat = maxs lats
       in
-        (minLon, minLat, maxLon, maxLat)
+        if List.exists short ps
+        then Err "bbox: position has fewer than 2 coordinates"
+        else
+          case ps of
+              (lon :: lat :: _) :: rest =>
+                Ok (List.foldl grow (lon, lat, lon, lat) rest)
+            | _ => Err "bbox: empty geometry"
       end
+
+  fun bboxOpt g = case box g of Ok b => SOME b | Err _ => NONE
+
+  fun bbox g = case box g of Ok b => b | Err msg => raise Fail msg
 end
