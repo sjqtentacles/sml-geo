@@ -221,6 +221,63 @@ struct
       val () = checkOk ("real id stringifies deterministically", realIdJson,
              fn Feat (Feature {id = SOME s, ...}) => s = "0.001"
               | _ => false)
+
+      val () = section "feature id"
+
+      fun featureWithId idText =
+          "{\"type\":\"Feature\",\"id\":" ^ idText ^
+          ",\"geometry\":null,\"properties\":{}}"
+      fun idIs want = fn Feat (Feature {id = SOME s, ...}) => s = want
+                       | _ => false
+      val () = checkOk ("negative integer id keeps its minus sign",
+                        featureWithId "-7", idIs "-7")
+      val () = checkOk ("negative real id keeps its minus sign",
+                        featureWithId "-1.5", idIs "-1.5")
+      val () = checkOk ("tilde in a string id is untouched",
+                        featureWithId "\"~7\"", idIs "~7")
+
+      (* The documented canonical member order has `type` first. *)
+      val withId = Feature {geometry = NONE, properties = JObj [], id = SOME "a"}
+      val withIdJson = JObj [("type", JStr "Feature"), ("geometry", JNull),
+                             ("properties", JObj []), ("id", JStr "a")]
+      val () = check "feature with id serializes type first"
+                   (jsonEq (GeoJson.toJson (Feat withId), withIdJson))
+      val () = check "features in a collection serialize type first"
+                   (jsonEq (GeoJson.toJson (FeatureCollection [withId]),
+                            JObj [("type", JStr "FeatureCollection"),
+                                  ("features", JArr [withIdJson])]))
+
+      val () = section "bbox without positions"
+
+      fun raisesFail f = (ignore (f ()); false) handle Fail _ => true | _ => false
+      val noBox = [("empty MultiPoint", MultiPoint []),
+                   ("empty Polygon", Polygon []),
+                   ("empty GeometryCollection", GeometryCollection []),
+                   ("empty position", Point []),
+                   ("one-number position", LineString [[0.0, 0.0], [1.0]])]
+      val () = List.app
+                 (fn (name, g) =>
+                    ( check ("bboxOpt is NONE: " ^ name)
+                        (not (Option.isSome (GeoJson.bboxOpt g)))
+                    ; check ("bbox raises Fail: " ^ name)
+                        (raisesFail (fn () => GeoJson.bbox g)) ))
+                 noBox
+      val () = check "bboxOpt agrees with bbox"
+                   (case GeoJson.bboxOpt gc of
+                        SOME b => boxEq (b, GeoJson.bbox gc)
+                      | NONE => false)
+      val () = check "empty member does not affect a collection's box"
+                   (case GeoJson.bboxOpt (GeometryCollection [MultiPoint [], Point [1.0, 2.0, 9.0]]) of
+                        SOME b => boxEq (b, (1.0, 2.0, 1.0, 2.0))
+                      | NONE => false)
+      (* Poly/ML 5.9.2 reads these decimals as half their value. *)
+      fun idOf r =
+        case GeoJson.fromJson (JObj [("type", JStr "Feature"), ("id", JReal r),
+                                     ("geometry", JNull), ("properties", JNull)]) of
+            Ok (Feat (Feature {id = SOME s, ...})) => s
+          | _ => "no id"
+      val () = checkString "id 2^63" ("9223372036854775808", idOf (Math.pow (2.0, 63.0)))
+      val () = checkString "id -2^63" ("-9223372036854775808", idOf (~ (Math.pow (2.0, 63.0))))
     in
       ()
     end
