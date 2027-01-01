@@ -1,6 +1,7 @@
 fun runAllSuites () =
   ( Harness.reset ()
   ; GeoTests.run ()
+  ; GeoTests2.run ()
   ; Harness.run () )
 
 fun main () =

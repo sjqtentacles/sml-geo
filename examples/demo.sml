@@ -52,3 +52,74 @@ val () =
   case Geo.fromJson bad of
       Geo.Ok _ => print "bad point               = unexpectedly parsed\n"
     | Geo.Err msg => print ("bad point               = Err \"" ^ msg ^ "\"\n")
+
+(* ---- GeoJSON text in and out ---- *)
+
+val () = print "\ntext\n"
+val () = print ("toString point         = " ^ Geo.toString (Geo.Geometry sf) ^ "\n")
+val () = print ("toString feature       = " ^ Geo.toString (Geo.Feat feature) ^ "\n")
+
+val ferry =
+  "{\"type\":\"Feature\",\"id\":42,\"bbox\":[179.25,-17.5,-179.5,-16.125],"
+  ^ "\"geometry\":{\"type\":\"LineString\",\"coordinates\":"
+  ^ "[[179.25,-16.125],[179.875,-16.75],[-179.5,-17.5]]},"
+  ^ "\"properties\":{\"route\":\"ferry\"},\"operator\":\"demo\"}"
+
+val ferryValue =
+  case Geo.fromString ferry of
+      Geo.Ok v => v
+    | Geo.Err msg => raise Fail msg
+val () = print ("fromString, indented   =\n" ^ Geo.toStringIndent 2 ferryValue ^ "\n")
+val () = print ("one decimal place      = " ^ Geo.toStringPrec 1 ferryValue ^ "\n")
+
+val () =
+  case Geo.fromString "{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[1,0],[1,\"one\"],[0,0]]]}" of
+      Geo.Ok _ => print "bad polygon            = unexpectedly parsed\n"
+    | Geo.Err msg => print ("bad polygon            = Err \"" ^ msg ^ "\"\n")
+
+(* ---- more bounding boxes ---- *)
+
+val () = print "\nbounding boxes\n"
+fun optBox NONE = "none"
+  | optBox (SOME b) = bboxToString b
+val ferryLine =
+  case ferryValue of
+      Geo.Feat (Geo.Feature {geometry = SOME g, ...}) => g
+    | _ => raise Fail "demo: expected a feature with a geometry"
+val () = print ("bboxOf feature         = " ^ optBox (Geo.bboxOf ferryValue) ^ "\n")
+val () = print ("bboxWrapped            = " ^ optBox (Geo.bboxWrapped ferryLine) ^ "\n")
+val () = print ("bbox3                  = "
+                ^ (case Geo.bbox3 (Geo.LineString [[0.0, 0.0, 10.0], [2.0, 1.0, ~5.0]]) of
+                       SOME xs => "[" ^ String.concatWith ", " (List.map Geo.realToString xs) ^ "]"
+                     | NONE => "none")
+                ^ "\n")
+
+(* ---- validation and the right-hand rule ---- *)
+
+val () = print "\nvalidation\n"
+val clockwise =
+  Geo.Polygon [[[0.0, 0.0], [0.0, 4.0], [4.0, 4.0], [4.0, 0.0], [0.0, 0.0]],
+               [[1.0, 1.0], [2.0, 1.0], [2.0, 2.0], [1.0, 2.0], [1.0, 1.0]]]
+fun report g =
+  case Geo.validateGeometry g of
+      [] => print "  no issues\n"
+    | issues =>
+        List.app (fn (path, issue) =>
+                     print ("  " ^ path ^ ": " ^ Geo.issueToString issue ^ "\n"))
+                 issues
+val () = print "as written:\n"
+val () = report clockwise
+val () = print "after rewind:\n"
+val () = report (Geo.rewind clockwise)
+
+(* ---- keeping bbox, foreign members and numeric ids ---- *)
+
+val () = print "\nGeoJsonDoc\n"
+val () = print ("GeoJson drops extras   = " ^ Geo.toString ferryValue ^ "\n")
+val () =
+  case GeoJsonDoc.fromString ferry of
+      Geo.Ok doc =>
+        ( print ("GeoJsonDoc keeps them  = " ^ GeoJsonDoc.toString doc ^ "\n")
+        ; print ("strip agrees           = "
+                 ^ Bool.toString (Geo.eq (GeoJsonDoc.strip doc, ferryValue)) ^ "\n") )
+    | Geo.Err msg => print ("GeoJsonDoc             = parse error: " ^ msg ^ "\n")
